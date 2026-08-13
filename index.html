@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>팝스탬프 벡터 변환기 (Pop Stamp Vectorizer)</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/imagetracerjs@1.2.6/imagetracer_v1.2.6.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .preview-container {
+            background-image: 
+                linear-gradient(45deg, #e5e7eb 25%, transparent 25%), 
+                linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #e5e7eb 75%), 
+                linear-gradient(-45deg, transparent 75%, #e5e7eb 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8; 
+        }
+        
+        #loadingOverlay {
+            display: none;
+            backdrop-filter: blur(4px);
+        }
+        #loadingOverlay.active {
+            display: flex;
+        }
+    </style>
+</head>
+<body class="text-gray-800 h-screen flex flex-col overflow-hidden">
+
+    <header class="bg-white shadow-sm z-10 relative">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
+                </svg>
+                <h1 class="text-xl font-bold text-gray-900">팝스탬프 메이커</h1>
+            </div>
+            <div>
+                <button id="downloadBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg font-medium transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2" disabled>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    SVG 다운로드
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden">
+        <!-- Sidebar Controls -->
+        <aside class="w-80 bg-white border-r border-gray-200 overflow-y-auto flex flex-col p-5 gap-6 z-10 shadow-sm">
+            
+            <!-- Image Upload -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">이미지 업로드</label>
+                <div class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-lg hover:border-indigo-500 transition-colors cursor-pointer" onclick="document.getElementById('imageUpload').click()">
+                    <div class="space-y-1 text-center">
+                        <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <div class="flex text-sm text-gray-600 justify-center">
+                            <span class="relative cursor-pointer bg-white rounded-md font-medium text-indigo-600 hover:text-indigo-500 focus-within:outline-none">
+                                <span>파일 선택하기</span>
+                                <input id="imageUpload" type="file" accept="image/*" class="sr-only">
+                            </span>
+                        </div>
+                        <p class="text-xs text-gray-500">PNG, JPG, BMP (단색화 됨)</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Image Processing Settings -->
+            <div class="border-t border-gray-200 pt-5">
+                <h3 class="text-sm font-semibold text-gray-900 mb-4">이미지 설정</h3>
+                
+                <div class="mb-5">
+                    <label class="flex items-center justify-between">
+                        <span class="text-sm font-medium text-gray-700">임계값 (Threshold)</span>
+                        <span id="thresholdValue" class="text-sm text-gray-500">128</span>
+                    </label>
+                    <input type="range" id="thresholdInput" min="0" max="255" value="128" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer mt-2 accent-indigo-600">
+                    <div class="flex justify-between text-xs text-gray-400 mt-1">
+                        <span>밝게</span>
+                        <span>어둡게</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center">
+                    <input id="sharpenInput" type="checkbox" checked class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded cursor-pointer">
+                    <label for="sharpenInput" class="ml-2 block text-sm text-gray-700 cursor-pointer">
+                        이미지 선명하게 하기 (Sharpen)
+                    </label>
+                </div>
+
+                <div class="flex items-center mt-3">
+                    <input id="smoothInput" type="checkbox" class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded cursor-pointer">
+                    <label for="smoothInput" class="ml-2 block text-sm text-gray-700 cursor-pointer">
+                        선 부드럽게 하기 (Smooth)
+                    </label>
+                </div>
+            </div>
+
+            <!-- Stamp Settings -->
+            <div class="border-t border-gray-200 pt-5">
+                <h3 class="text-sm font-semibold text-gray-900 mb-4">도장(스탬프) 설정</h3>
+                
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">테두리 모양</label>
+                    <div class="flex gap-4">
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="borderShape" value="circle" checked class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300">
+                            <span class="ml-2 text-sm text-gray-700">원형</span>
+                        </label>
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="borderShape" value="rect" class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300">
+                            <span class="ml-2 text-sm text-gray-700">사각형</span>
+                        </label>
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="borderShape" value="none" class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300">
+                            <span class="ml-2 text-sm text-gray-700">없음</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">도장 크기 (mm)</label>
+                    <input type="number" id="stampSizeInput" value="30" min="10" max="150" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">최소 선 두께 (mm)</label>
+                    <p class="text-xs text-gray-500 mb-2">도장이 찍힐 수 있도록 선 두께를 보정합니다.</p>
+                    <input type="number" id="minThicknessInput" value="0.3" min="0.3" step="0.1" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                </div>
+            </div>
+            
+        </aside>
+
+        <!-- Preview Area -->
+        <div class="flex-1 bg-gray-100 p-8 relative flex flex-col">
+            <div class="bg-white rounded-lg shadow-sm flex-1 flex flex-col overflow-hidden border border-gray-200">
+                <div class="px-4 py-3 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+                    <h2 class="text-sm font-medium text-gray-700">미리보기 (SVG)</h2>
+                    <span class="text-xs text-gray-500">배경은 투명하게 처리됩니다.</span>
+                </div>
+                <div id="previewContainer" class="flex-1 preview-container flex items-center justify-center p-8 overflow-auto relative">
+                    <div id="placeholderText" class="text-gray-400 text-center">
+                        <svg class="mx-auto h-16 w-16 mb-4 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <p class="text-lg font-medium">이미지를 업로드해주세요</p>
+                        <p class="text-sm mt-1">좌측 메뉴에서 이미지를 선택하여 스탬프를 만드세요.</p>
+                    </div>
+                    <!-- The SVG will be injected here -->
+                    <div id="svgWrapper" class="shadow-lg bg-white transition-transform duration-300" style="display: none;"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="absolute inset-0 bg-white/70 z-50 flex-col items-center justify-center">
+        <svg class="animate-spin h-10 w-10 text-indigo-600 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <p class="text-lg font-medium text-gray-800">벡터 이미지로 변환 중...</p>
+        <p class="text-sm text-gray-500 mt-2">이미지 크기에 따라 시간이 소요될 수 있습니다.</p>
+    </div>
+
+    <!-- Hidden Canvas for processing -->
+    <canvas id="processCanvas" class="hidden"></canvas>
+
+    <script>
+        // DOM Elements
+        const imageUpload = document.getElementById('imageUpload');
+        const thresholdInput = document.getElementById('thresholdInput');
+        const thresholdValue = document.getElementById('thresholdValue');
+        const sharpenInput = document.getElementById('sharpenInput');
+        const smoothInput = document.getElementById('smoothInput');
+        const borderShapes = document.getElementsByName('borderShape');
+        const stampSizeInput = document.getElementById('stampSizeInput');
+        const minThicknessInput = document.getElementById('minThicknessInput');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const previewContainer = document.getElementById('previewContainer');
+        const svgWrapper = document.getElementById('svgWrapper');
+        const placeholderText = document.getElementById('placeholderText');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const processCanvas = document.getElementById('processCanvas');
+        const ctx = processCanvas.getContext('2d', { willReadFrequently: true });
+
+        // State
+        let originalImage = null;
+        let generatedSvgString = '';
+        let debounceTimer;
+
+        // Constants
+        const MAX_PROCESS_DIM = 800; // Resize large images to avoid freezing
+        const VIEWBOX_SIZE = 1000; // SVG internal coordinate system
+
+        // Event Listeners
+        imageUpload.addEventListener('change', handleImageUpload);
+        thresholdInput.addEventListener('input', (e) => {
+            thresholdValue.textContent = e.target.value;
+            debouncedProcessImage();
+        });
+        sharpenInput.addEventListener('change', debouncedProcessImage);
+        smoothInput.addEventListener('change', debouncedProcessImage);
+        stampSizeInput.addEventListener('input', debouncedProcessImage);
+        minThicknessInput.addEventListener('input', debouncedProcessImage);
+        borderShapes.forEach(radio => radio.addEventListener('change', debouncedProcessImage));
+        downloadBtn.addEventListener('click', downloadSVG);
+
+        function handleImageUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    originalImage = img;
+                    placeholderText.style.display = 'none';
+                    svgWrapper.style.display = 'block';
+                    processImage();
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function debouncedProcessImage() {
+            if (!originalImage) return;
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                processImage();
+            }, 300);
+        }
+
+        function processImage() {
+            if (!originalImage) return;
+            showLoading(true);
+
+            // Give UI time to show loading screen before locking thread
+            setTimeout(() => {
+                try {
+                    // 1. Setup canvas dimensions (scale down if too large)
+                    let scale = 1;
+                    if (originalImage.width > MAX_PROCESS_DIM || originalImage.height > MAX_PROCESS_DIM) {
+                        scale = Math.min(MAX_PROCESS_DIM / originalImage.width, MAX_PROCESS_DIM / originalImage.height);
+                    }
+                    
+                    const w = Math.round(originalImage.width * scale);
+                    const h = Math.round(originalImage.height * scale);
+                    
+                    processCanvas.width = w;
+                    processCanvas.height = h;
+                    
+                    // 2. Draw original image
+                    ctx.drawImage(originalImage, 0, 0, w, h);
+
+                    // 3. Apply Sharpen (if selected)
+                    if (sharpenInput.checked) {
+                        applySharpen(ctx, w, h);
+                    }
+
+                    // Apply Smooth (if selected)
+                    if (smoothInput.checked) {
+                        applySmooth(ctx, w, h);
+                    }
+
+                    // 4. Apply Grayscale and Threshold
+                    const threshold = parseInt(thresholdInput.value, 10);
+                    applyThreshold(ctx, w, h, threshold);
+
+                    // 5. Convert to SVG using ImageTracer
+                    const imageData = ctx.getImageData(0, 0, w, h);
+                    
+                    // ImageTracer options: strict black and white
+                    const options = {
+                        pal: [{r:0,g:0,b:0,a:255}, {r:255,g:255,b:255,a:255}],
+                        colorsampling: 0,
+                        numberofcolors: 2,
+                        ltres: 0.5,
+                        qtres: 0.5,
+                        pathomit: 4, // omit very small paths
+                        linefilter: true,
+                        scale: 1,
+                        roundcoords: 2,
+                        viewbox: false,
+                        desc: false
+                    };
+
+                    const rawSvgStr = ImageTracer.imagedataToSVG(imageData, options);
+
+                    // 6. Construct Final SVG (Stamp layout)
+                    constructFinalSVG(rawSvgStr, w, h);
+                    
+                } catch (error) {
+                    console.error("Error processing image:", error);
+                    alert("이미지 처리 중 오류가 발생했습니다.");
+                } finally {
+                    showLoading(false);
+                }
+            }, 50);
+        }
+
+        function applySharpen(context, w, h) {
+            const src = context.getImageData(0, 0, w, h);
+            const dst = context.createImageData(w, h);
+            
+            // 3x3 Sharpen Kernel
+            const weights = [ 
+                 0, -1,  0,
+                -1,  5, -1,
+                 0, -1,  0 
+            ];
+            const side = 3;
+            const halfSide = 1;
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const dstOff = (y * w + x) * 4;
+                    let r = 0, g = 0, b = 0;
+                    
+                    for (let cy = 0; cy < side; cy++) {
+                        for (let cx = 0; cx < side; cx++) {
+                            const scy = y + cy - halfSide;
+                            const scx = x + cx - halfSide;
+                            
+                            if (scy >= 0 && scy < h && scx >= 0 && scx < w) {
+                                const srcOff = (scy * w + scx) * 4;
+                                const wt = weights[cy * side + cx];
+                                r += src.data[srcOff] * wt;
+                                g += src.data[srcOff + 1] * wt;
+                                b += src.data[srcOff + 2] * wt;
+                            }
+                        }
+                    }
+                    dst.data[dstOff] = Math.min(Math.max(r, 0), 255);
+                    dst.data[dstOff + 1] = Math.min(Math.max(g, 0), 255);
+                    dst.data[dstOff + 2] = Math.min(Math.max(b, 0), 255);
+                    dst.data[dstOff + 3] = src.data[dstOff + 3];
+                }
+            }
+            context.putImageData(dst, 0, 0);
+        }
+
+        function applySmooth(context, w, h) {
+            const src = context.getImageData(0, 0, w, h);
+            const dst = context.createImageData(w, h);
+            
+            // 3x3 Gaussian Blur Kernel
+            const weights = [
+                1/16, 2/16, 1/16,
+                2/16, 4/16, 2/16,
+                1/16, 2/16, 1/16
+            ];
+            const side = 3;
+            const halfSide = 1;
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const dstOff = (y * w + x) * 4;
+                    let r = 0, g = 0, b = 0;
+                    let weightSum = 0;
+                    
+                    for (let cy = 0; cy < side; cy++) {
+                        for (let cx = 0; cx < side; cx++) {
+                            const scy = y + cy - halfSide;
+                            const scx = x + cx - halfSide;
+                            
+                            if (scy >= 0 && scy < h && scx >= 0 && scx < w) {
+                                const srcOff = (scy * w + scx) * 4;
+                                const wt = weights[cy * side + cx];
+                                r += src.data[srcOff] * wt;
+                                g += src.data[srcOff + 1] * wt;
+                                b += src.data[srcOff + 2] * wt;
+                                weightSum += wt;
+                            }
+                        }
+                    }
+                    
+                    // Normalize the color values in case of edge pixels
+                    dst.data[dstOff] = Math.min(Math.max(r / weightSum, 0), 255);
+                    dst.data[dstOff + 1] = Math.min(Math.max(g / weightSum, 0), 255);
+                    dst.data[dstOff + 2] = Math.min(Math.max(b / weightSum, 0), 255);
+                    dst.data[dstOff + 3] = src.data[dstOff + 3];
+                }
+            }
+            context.putImageData(dst, 0, 0);
+        }
+
+        function applyThreshold(context, w, h, threshold) {
+            const imageData = context.getImageData(0, 0, w, h);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                // Calculate perceived brightness
+                const brightness = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                // Set black (0) or white (255)
+                const val = brightness >= threshold ? 255 : 0;
+                data[i] = val;
+                data[i + 1] = val;
+                data[i + 2] = val;
+                data[i + 3] = 255; // Keep fully opaque
+            }
+            context.putImageData(imageData, 0, 0);
+        }
+
+        function constructFinalSVG(rawSvgStr, originalW, originalH) {
+            // 1. Extract black paths from raw SVG
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(rawSvgStr, 'image/svg+xml');
+            const paths = Array.from(doc.querySelectorAll('path'));
+            
+            let blackPathData = [];
+            paths.forEach(p => {
+                const fill = p.getAttribute('fill');
+                // Check if it's the black color (ImageTracer outputs rgb(0,0,0))
+                if (fill && fill.replace(/\s/g, '') === 'rgb(0,0,0)') {
+                    blackPathData.push(p.getAttribute('d'));
+                }
+            });
+
+            // 2. Get user settings
+            const sizeMm = parseFloat(stampSizeInput.value) || 30;
+            const borderShape = document.querySelector('input[name="borderShape"]:checked').value;
+            // Ensure minimum line thickness is at least 0.3
+            let minThicknessMm = parseFloat(minThicknessInput.value);
+            if (isNaN(minThicknessMm) || minThicknessMm < 0.3) minThicknessMm = 0.3;
+
+            // 3. Math for scaling and translating into the 1000x1000 ViewBox
+            // Padding inside the border: 5% on each side = 10% total (if border exists). 
+            const PADDING = borderShape === 'none' ? 0 : 50; 
+            const MAX_INTERNAL_DIM = VIEWBOX_SIZE - (PADDING * 2); 
+            
+            // Calculate scale to fit inside usable area
+            const scale = Math.min(MAX_INTERNAL_DIM / originalW, MAX_INTERNAL_DIM / originalH);
+            const scaledW = originalW * scale;
+            const scaledH = originalH * scale;
+
+            // Center offsets
+            const offsetX = (VIEWBOX_SIZE - scaledW) / 2;
+            const offsetY = (VIEWBOX_SIZE - scaledH) / 2;
+
+            // Calculate Stroke Width in internal ViewBox coordinates to match physical mm
+            // sizeMm (physical) = VIEWBOX_SIZE (internal)
+            // minThicknessMm (physical) = strokeWidth (internal)
+            // strokeWidth = (minThicknessMm * VIEWBOX_SIZE) / sizeMm
+            const internalStrokeThickness = (minThicknessMm * VIEWBOX_SIZE) / sizeMm;
+            
+            // Since the inner <g> tag is scaled by 'scale', its internal stroke-width is also scaled.
+            // To achieve 'internalStrokeThickness' after scaling, we divide by scale.
+            const pathStrokeWidth = internalStrokeThickness / scale;
+
+            // 4. Generate SVG Components
+            let borderElement = '';
+            // The border is not inside the scaled group, so it uses internalStrokeThickness directly.
+            if (borderShape === 'circle') {
+                const r = (VIEWBOX_SIZE / 2) - (internalStrokeThickness / 2);
+                borderElement = `<circle cx="${VIEWBOX_SIZE/2}" cy="${VIEWBOX_SIZE/2}" r="${r}" fill="none" stroke="black" stroke-width="${internalStrokeThickness}"/>`;
+            } else if (borderShape === 'rect') {
+                const xy = internalStrokeThickness / 2;
+                const wh = VIEWBOX_SIZE - internalStrokeThickness;
+                borderElement = `<rect x="${xy}" y="${xy}" width="${wh}" height="${wh}" rx="${VIEWBOX_SIZE * 0.05}" fill="none" stroke="black" stroke-width="${internalStrokeThickness}"/>`;
+            }
+
+            const pathsHtml = blackPathData.map(d => `<path d="${d}"/>`).join('\n');
+
+            // 5. Assemble final SVG string
+            generatedSvgString = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}" width="${sizeMm}mm" height="${sizeMm}mm">
+    <!-- Border -->
+    ${borderElement}
+    
+    <!-- Image Content -->
+    <g transform="translate(${offsetX.toFixed(2)}, ${offsetY.toFixed(2)}) scale(${scale.toFixed(4)})" fill="black" stroke="black" stroke-width="${pathStrokeWidth.toFixed(4)}" stroke-linejoin="round" stroke-linecap="round">
+        ${pathsHtml}
+    </g>
+</svg>`;
+
+            // 6. Update UI
+            svgWrapper.innerHTML = generatedSvgString;
+            
+            // Scale the svg display in UI based on its container, to ensure it doesn't overflow wildly
+            const svgElement = svgWrapper.querySelector('svg');
+            svgElement.style.width = '100%';
+            svgElement.style.height = '100%';
+            svgElement.style.maxWidth = '500px';
+            svgElement.style.maxHeight = '500px';
+            
+            downloadBtn.disabled = false;
+        }
+
+        function downloadSVG() {
+            if (!generatedSvgString) return;
+            
+            const blob = new Blob([generatedSvgString], { type: "image/svg+xml;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `popstamp_${Date.now()}.svg`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        function showLoading(show) {
+            if (show) {
+                loadingOverlay.classList.add('active');
+            } else {
+                loadingOverlay.classList.remove('active');
+            }
+        }
+    </script>
+</body>
+</html>
